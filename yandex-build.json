@@ -1,0 +1,42 @@
+{
+  "currency": {
+    "id": "diamonds",
+    "displayName": "Алмазы"
+  },
+  "products": [
+    {
+      "id": "diamonds10",
+      "type": "consumable",
+      "amount": 10,
+      "displayName": "10 алмазов",
+      "priceSource": "yandexCatalog"
+    },
+    {
+      "id": "diamonds20",
+      "type": "consumable",
+      "amount": 20,
+      "displayName": "20 алмазов",
+      "priceSource": "yandexCatalog"
+    },
+    {
+      "id": "diamonds40",
+      "type": "consumable",
+      "amount": 40,
+      "displayName": "40 алмазов",
+      "priceSource": "yandexCatalog"
+    },
+    {
+      "id": "diamonds80",
+      "type": "consumable",
+      "amount": 80,
+      "displayName": "80 алмазов",
+      "priceSource": "yandexCatalog"
+    }
+  ],
+  "clientRules": {
+    "hardcodedMoneyPrices": false,
+    "restorePendingPurchasesOnStart": true,
+    "saveBeforeConsume": true,
+    "deduplicateByPurchaseToken": true
+  }
+}

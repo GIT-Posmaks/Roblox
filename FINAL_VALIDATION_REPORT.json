@@ -1,0 +1,96 @@
+import assert from 'node:assert/strict';
+import { writeFile } from 'node:fs/promises';
+import { EventBus } from '../../src/engine/EventBus.js';
+import { ProgressionSystem } from '../../src/game/systems/ProgressionSystem.js';
+import { LootSystem } from '../../src/game/systems/LootSystem.js';
+import { InventorySystem } from '../../src/game/systems/InventorySystem.js';
+import { ForgeSystem } from '../../src/game/systems/ForgeSystem.js';
+import { AdRewardSystem } from '../../src/game/systems/AdRewardSystem.js';
+import { zones } from '../../src/game/config/zones.js';
+import { gameConfig } from '../../src/game/config/gameConfig.js';
+
+function seeded(seed) {
+  let state = seed >>> 0;
+  return () => { state = (Math.imul(state, 1664525) + 1013904223) >>> 0; return state / 4294967296; };
+}
+
+class Platform {
+  async showRewardedAd(reward) { reward(); return true; }
+}
+
+const sessions = 500;
+const summaries = [];
+const originalRandom = Math.random;
+try {
+  for (let session = 1; session <= sessions; session++) {
+    Math.random = seeded(0xB10C0000 + session * 7919);
+    const eventBus = new EventBus();
+    const progression = new ProgressionSystem(eventBus);
+    const loot = new LootSystem(eventBus);
+    const inventory = new InventorySystem(eventBus, loot);
+    inventory.initialize();
+    const forge = new ForgeSystem(inventory, progression, eventBus);
+    const player = { health: 100, maxHealth: 100, dead: false, invulnerable: 0, blocking: false, verticalVelocity: 0 };
+    const ads = new AdRewardSystem(new Platform(), progression, inventory, loot, player, eventBus);
+    let kills = 0;
+    let adsWatched = 0;
+    let bosses = 0;
+    let highestZone = 1;
+
+    for (let nextIndex = 2; nextIndex < zones.length; nextIndex++) {
+      const farmZone = zones[nextIndex - 1];
+      let safety = 0;
+      while (progression.coins < zones[nextIndex].price) {
+        safety += 1;
+        assert.ok(safety < 600, `Сессия ${session}: зацикливание перед ${zones[nextIndex].name}`);
+        const elite = !farmZone.boss && safety % gameConfig.enemiesPerZone === 0;
+        const multiplier = elite ? 4 : 1;
+        progression.addCoins(farmZone.coinReward * multiplier, elite ? 'elite' : farmZone.boss ? 'boss' : 'combat');
+        progression.registerKill(!!farmZone.boss);
+        kills += 1;
+        if (farmZone.boss) bosses += 1;
+        const item = loot.dropForZone(farmZone, farmZone.boss || elite);
+        if (item) inventory.addItem(item, false);
+
+        // Voluntary ads are used at understandable moments, never required.
+        if (safety % 18 === 0 && Math.random() < 0.45) { await ads.showProgressReward(); adsWatched += 1; }
+        if (farmZone.boss && safety % 2 === 0 && Math.random() < 0.55) { await ads.showProgressReward(); adsWatched += 1; }
+
+        if (inventory.items.length > 65) {
+          const candidate = inventory.items.find(entry => !entry.starter && !Object.values(inventory.equippedByClass).includes(entry.id));
+          if (candidate) forge.salvage(candidate.id);
+        }
+      }
+      assert.equal(progression.spendCoins(zones[nextIndex].price), true);
+      highestZone = nextIndex;
+      assert.ok(inventory.items.length <= gameConfig.maxInventory);
+      assert.ok(Number.isFinite(progression.coins));
+      assert.ok(Number.isFinite(progression.fragments));
+    }
+
+    assert.equal(highestZone, zones.length - 1);
+    assert.ok(kills > 0 && kills < 3000);
+    assert.ok(adsWatched < kills, 'Реклама не должна быть чаще игровых действий');
+    assert.ok(inventory.items.length >= 4 && inventory.items.length <= gameConfig.maxInventory);
+    summaries.push({ session, kills, adsWatched, bosses, items: inventory.items.length, fragments: progression.fragments, coins: progression.coins });
+  }
+} finally {
+  Math.random = originalRandom;
+}
+
+const values = key => summaries.map(entry => entry[key]).sort((a, b) => a - b);
+const percentile = (array, p) => array[Math.min(array.length - 1, Math.floor(array.length * p))];
+const report = {
+  generatedAt: new Date().toISOString(),
+  sessions,
+  passed: sessions,
+  metrics: {
+    kills: { min: values('kills')[0], median: percentile(values('kills'), 0.5), p95: percentile(values('kills'), 0.95), max: values('kills').at(-1) },
+    adsWatched: { min: values('adsWatched')[0], median: percentile(values('adsWatched'), 0.5), p95: percentile(values('adsWatched'), 0.95), max: values('adsWatched').at(-1) },
+    inventoryItems: { min: values('items')[0], median: percentile(values('items'), 0.5), max: values('items').at(-1) },
+    fragments: { min: values('fragments')[0], median: percentile(values('fragments'), 0.5), max: values('fragments').at(-1) },
+  }
+};
+await writeFile(new URL('../../reports/STRESS_TEST_REPORT.json', import.meta.url), JSON.stringify(report, null, 2));
+console.log(`Стресс-тест пройден: ${sessions} / ${sessions} сессий.`);
+console.log(JSON.stringify(report.metrics, null, 2));

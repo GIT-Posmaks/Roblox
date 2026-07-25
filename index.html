@@ -1,0 +1,84 @@
+import { readFile, readdir, stat } from 'node:fs/promises';
+import { spawnSync } from 'node:child_process';
+import { dirname, extname, join, relative, resolve } from 'node:path';
+import { fileURLToPath } from 'node:url';
+import process from 'node:process';
+import { readGameShell } from './readShell.mjs';
+
+const projectRoot = resolve(fileURLToPath(new URL('../../../', import.meta.url)));
+const gameRoot = join(projectRoot, 'game');
+const failures = [];
+
+async function walk(directory) {
+  const entries = await readdir(directory);
+  const files = [];
+  for (const entry of entries) {
+    const path = join(directory, entry);
+    const info = await stat(path);
+    if (info.isDirectory()) files.push(...await walk(path));
+    else files.push(path);
+  }
+  return files;
+}
+
+const files = await walk(projectRoot);
+const javascript = files.filter(file => ['.js', '.mjs'].includes(extname(file)));
+for (const file of javascript) {
+  const result = spawnSync(process.execPath, ['--check', file], { encoding: 'utf8' });
+  if (result.status !== 0) failures.push(`Синтаксис: ${relative(projectRoot, file)}\n${result.stderr}`);
+  const source = await readFile(file, 'utf8');
+  for (const match of source.matchAll(/(?:from\s+|import\s*)['"]([^'"]+)['"]/g)) {
+    const specifier = match[1];
+    if (!specifier.startsWith('.')) continue;
+    const target = resolve(dirname(file), specifier);
+    try { await stat(target); } catch { failures.push(`Нет импорта: ${relative(projectRoot, file)} -> ${specifier}`); }
+  }
+}
+
+const rootFiles = (await readdir(projectRoot, { withFileTypes: true })).filter(entry => entry.isFile()).map(entry => entry.name);
+if (rootFiles.length !== 1 || rootFiles[0] !== 'index.html') failures.push(`В корне должен находиться только index.html; сейчас: ${rootFiles.join(', ') || 'пусто'}`);
+
+const indexHtml = await readFile(join(projectRoot, 'index.html'), 'utf8');
+if (!indexHtml.includes('<script src="/sdk.js"></script>')) failures.push('SDK Яндекс Игр должен подключаться относительным платформенным путём /sdk.js');
+if (!indexHtml.includes('./game/bootstrap/main.js')) failures.push('index.html не вызывает game/bootstrap/main.js');
+if (!indexHtml.includes('./game/styles/main.css')) failures.push('index.html не подключает game/styles/main.css');
+
+const shellHtml = await readGameShell(join(gameRoot, 'ui/GameShell.js'));
+const html = `${indexHtml}\n${shellHtml}`;
+const ids = new Set([...html.matchAll(/\bid="([^"]+)"/g)].map(match => match[1]));
+const duplicateIds = [...html.matchAll(/\bid="([^"]+)"/g)].map(match => match[1]).filter((id, index, all) => all.indexOf(id) !== index);
+if (duplicateIds.length) failures.push(`Повторяющиеся HTML id: ${[...new Set(duplicateIds)].join(', ')}`);
+const invalidDataAttributes = [...html.matchAll(/\s(data[A-Z][A-Za-z0-9]*)=/g)].map(match => match[1]);
+if (invalidDataAttributes.length) failures.push(`Нестандартные data-атрибуты: ${[...new Set(invalidDataAttributes)].join(', ')}`);
+for (const requiredAttribute of ['data-close', 'data-action', 'data-class', 'data-filter']) {
+  if (!html.includes(requiredAttribute)) failures.push(`Нет обязательного атрибута ${requiredAttribute}`);
+}
+
+const runtimeSources = files.filter(file => file.startsWith(join(gameRoot, 'src')) || file === join(gameRoot, 'ui/GameShell.js'));
+for (const file of runtimeSources.filter(file => ['.js', '.mjs'].includes(extname(file)))) {
+  const source = await readFile(file, 'utf8');
+  for (const match of source.matchAll(/getElementById\(['"]([^'"]+)['"]\)/g)) {
+    if (!ids.has(match[1])) failures.push(`Нет UI id="${match[1]}" для ${relative(projectRoot, file)}`);
+  }
+}
+
+const monetization = await readFile(join(gameRoot, 'src/game/config/monetization.js'), 'utf8');
+for (const id of ['diamonds10', 'diamonds20', 'diamonds40', 'diamonds80']) {
+  if (!monetization.includes(`id: '${id}'`)) failures.push(`Нет товара ${id}`);
+}
+
+const platformBridge = await readFile(join(gameRoot, 'src/platform/PlatformBridge.js'), 'utf8');
+for (const method of ['showRewardedVideo', 'showFullscreenAdv', 'showBannerAdv', 'hideBannerAdv', 'LoadingAPI', 'GameplayAPI', 'getPurchases', 'consumePurchase']) {
+  if (!platformBridge.includes(method)) failures.push(`Не подготовлена платформа: ${method}`);
+}
+
+for (const file of files) {
+  const name = relative(projectRoot, file);
+  if (/[^\x00-\x7F]/.test(name) || /\s/.test(name)) failures.push(`Недопустимое имя файла для архива Яндекс Игр: ${name}`);
+}
+
+if (failures.length) {
+  console.error(`Проверка не пройдена (${failures.length}):\n- ${failures.join('\n- ')}`);
+  process.exit(1);
+}
+console.log(`Проверка пройдена: ${javascript.length} JS-модулей, ${ids.size} UI-идентификаторов, ${files.length} файлов, корень содержит только index.html.`);

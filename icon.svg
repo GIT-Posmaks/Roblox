@@ -1,0 +1,50 @@
+import * as THREE from '../vendor/three.js';
+
+export class CollisionWorld {
+  constructor() { this.boxes = []; }
+  addBox(center, halfSize, tag = '') {
+    this.boxes.push({ center: center.clone(), halfSize: halfSize.clone(), tag });
+  }
+  clearTag(tag) { this.boxes = this.boxes.filter(box => box.tag !== tag); }
+  resolveCircle(position, radius, previousPosition) {
+    const next = position.clone();
+    for (const box of this.boxes) {
+      const closestX = Math.max(box.center.x - box.halfSize.x, Math.min(next.x, box.center.x + box.halfSize.x));
+      const closestZ = Math.max(box.center.z - box.halfSize.z, Math.min(next.z, box.center.z + box.halfSize.z));
+      const dx = next.x - closestX;
+      const dz = next.z - closestZ;
+      const distanceSquared = dx * dx + dz * dz;
+      if (distanceSquared >= radius * radius) continue;
+      if (distanceSquared === 0) {
+        const left = Math.abs(next.x - (box.center.x - box.halfSize.x));
+        const right = Math.abs((box.center.x + box.halfSize.x) - next.x);
+        const back = Math.abs(next.z - (box.center.z - box.halfSize.z));
+        const front = Math.abs((box.center.z + box.halfSize.z) - next.z);
+        const nearest = Math.min(left, right, back, front);
+        if (nearest === left) next.x = box.center.x - box.halfSize.x - radius;
+        else if (nearest === right) next.x = box.center.x + box.halfSize.x + radius;
+        else if (nearest === back) next.z = box.center.z - box.halfSize.z - radius;
+        else next.z = box.center.z + box.halfSize.z + radius;
+        continue;
+      }
+      const distance = Math.sqrt(distanceSquared);
+      const push = radius - distance;
+      next.x += dx / distance * push;
+      next.z += dz / distance * push;
+    }
+    if (!Number.isFinite(next.x) || !Number.isFinite(next.z)) return previousPosition.clone();
+    return next;
+  }
+  lineBlocked(from, to) {
+    const direction = to.clone().sub(from);
+    const length = direction.length();
+    if (!length) return false;
+    direction.normalize();
+    const ray = new THREE.Ray(from, direction);
+    return this.boxes.some(box => {
+      const min = box.center.clone().sub(box.halfSize);
+      const max = box.center.clone().add(box.halfSize);
+      return ray.intersectBox(new THREE.Box3(min, max), new THREE.Vector3())?.distanceTo(from) < length;
+    });
+  }
+}

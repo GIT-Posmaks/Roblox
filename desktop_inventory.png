@@ -1,0 +1,17 @@
+{
+  "gameId": "blockHunters",
+  "title": "Block Hunters",
+  "version": "1.3.0",
+  "entrypoint": "index.html",
+  "sdkPath": "/sdk.js",
+  "archiveRootPolicy": "indexOnly",
+  "defaultLanguage": "ru",
+  "supportedLanguages": ["ru"],
+  "orientation": "landscape",
+  "deviceSupport": ["desktop", "mobile", "tablet"],
+  "saveMode": ["localStorage", "yandexPlayerData"],
+  "gameReady": "afterWorldUiPurchasesInitialization",
+  "gameplayApi": true,
+  "serverTime": true,
+  "debugAdsQuery": "debugAds=1"
+}

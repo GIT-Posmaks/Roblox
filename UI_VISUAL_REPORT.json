@@ -1,0 +1,7 @@
+# Three.js vendor
+
+The production archive includes the official minified `three.module.js` from Three.js r178.
+All game modules import `three.js`, which re-exports the local library.
+No runtime CDN request is required.
+
+License: MIT. See `../../licenses/THREEJS_LICENSE.txt`.

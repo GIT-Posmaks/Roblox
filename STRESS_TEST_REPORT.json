@@ -1,0 +1,3 @@
+// Local Three.js r178 gateway for the Yandex Games archive.
+// The game never depends on a third-party CDN at runtime.
+export * from './three.module.js';

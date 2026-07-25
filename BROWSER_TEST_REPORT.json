@@ -1,0 +1,16 @@
+{
+  "name": "block-hunters-yandex-build-tools",
+  "version": "1.3.0",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "check": "node tools/check.mjs",
+    "simulate": "node tools/simulate.mjs",
+    "runtime-test": "node tools/runtimeSmoke.mjs",
+    "stress": "node tools/stress.mjs",
+    "test": "npm run check && npm run simulate && npm run runtime-test && npm run platform-test && npm run stress && npm run ui-test && npm run browser-test",
+    "platform-test": "node tools/platformSmoke.mjs",
+    "ui-test": "python3 tools/ui_visual_check.py",
+    "browser-test": "python3 tools/browserSmoke.py"
+  }
+}
